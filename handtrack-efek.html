@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Handtracking Efek</title>
+<style>
+html,body{margin:0;height:100%;background:#000;font-family:system-ui,sans-serif}
+canvas{width:100%;height:100%;object-fit:contain}
+button{position:fixed;inset:0;margin:auto;width:220px;height:56px;border:0;border-radius:28px;font-size:17px;font-weight:700}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="b">Mulai Kamera</button>
+<script type="module">
+const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const c=document.getElementById('c'),g=c.getContext('2d'),b=document.getElementById('b');
+const v=document.createElement('video');v.playsInline=true;v.muted=true;
+const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+let model,hands=[],mode='',cand='',count=0,lastTime=-1,hearts=[],drops=[];
+
+const d=(a,z)=>Math.hypot(a.x-z.x,a.y-z.y);
+const open=(h,t)=>d(h[t],h[0])>d(h[t-2],h[0])*1.15;
+
+function detect(){
+  if(hands.length===2){
+    const [p,q]=hands, s=d(p[0],p[9]);
+    if(d(p[8],q[8])<s*.7 && d(p[4],q[4])<s*.7 && (p[4].y+q[4].y)>(p[8].y+q[8].y)+s*.5) return 'love';
+  }
+  for(const h of hands){
+    const [i,m,r,k]=[8,12,16,20].map(t=>open(h,t)), s=d(h[0],h[9]);
+    if(i&&k&&!m&&!r) return 'rock';
+    if(!i&&!m&&!r&&!k && h[4].y>h[2].y+s*.4 && [0,5,9,13,17].every(n=>h[4].y>h[n].y)) return 'hujan';
+  }
+  return '';
+}
+
+function heart(x,y,s,col){
+  g.fillStyle=col;g.beginPath();g.moveTo(x,y+s*.3);
+  g.bezierCurveTo(x,y-s*.3,x-s,y-s*.3,x-s,y+s*.2);
+  g.bezierCurveTo(x-s,y+s*.6,x-s*.4,y+s*.9,x,y+s*1.2);
+  g.bezierCurveTo(x+s*.4,y+s*.9,x+s,y+s*.6,x+s,y+s*.2);
+  g.bezierCurveTo(x+s,y-s*.3,x,y-s*.3,x,y+s*.3);g.fill();
+}
+const tint=col=>{g.fillStyle=col;g.fillRect(0,0,c.width,c.height)};
+
+function effects(t){
+  const W=c.width,H=c.height,u=W/640;
+  if(mode==='love'){
+    tint('rgba(255,60,150,.25)');
+    if(hearts.length<350) for(let n=0;n<3;n++){
+      hearts.push({x:Math.random()*W,y:-20,s:(10+Math.random()*16)*u,v:(5+Math.random()*4)*u,
+        stop:H-Math.random()*Math.min(H*.35,hearts.length*H/900),col:`hsl(${320+Math.random()*30},100%,${55+Math.random()*20}%)`});
+    }
+    for(const p of hearts){p.y=Math.min(p.y+p.v,p.stop);heart(p.x,p.y,p.s,p.col)}
+  } else hearts=[];
+  if(mode==='hujan'){
+    tint('rgba(20,40,70,.45)');
+    if(!drops.length) drops=Array.from({length:220},()=>({x:Math.random()*W,y:Math.random()*H,v:(12+Math.random()*10)*u}));
+    g.strokeStyle='rgba(200,225,255,.75)';g.lineWidth=2*u;g.beginPath();
+    for(const p of drops){p.y=(p.y+p.v)%H;g.moveTo(p.x,p.y);g.lineTo(p.x-3*u,p.y+18*u)}
+    g.stroke();
+  } else drops=[];
+  if(mode==='rock'){
+    const hue=(t/4)%360;
+    tint(`hsla(${hue},100%,50%,.3)`);
+    g.globalCompositeOperation='lighter';
+    for(let n=0;n<5;n++){
+      const x=W/2+Math.sin(t/500+n*1.3)*W*.6;
+      g.fillStyle=`hsla(${hue+n*72},100%,55%,.22)`;
+      g.beginPath();g.moveTo(W/2,40*u);g.lineTo(x-55*u,H);g.lineTo(x+55*u,H);g.fill();
+    }
+    g.globalCompositeOperation='source-over';
+    for(let n=0;n<60;n++){g.fillStyle=`hsl(${hue+n*37},100%,75%)`;
+      g.fillRect((n*97+t/20)%W,(n*53+t/9)%H,4*u,4*u)}
+    g.fillStyle='#ddd';g.beginPath();g.arc(W/2,40*u,28*u,0,7);g.fill();
+    for(let n=0;n<14;n++){g.fillStyle=`hsl(${hue+n*50},90%,70%)`;
+      g.fillRect(W/2+Math.cos(n*2.4+t/300)*19*u,40*u+Math.sin(n*2.4)*19*u,6*u,6*u)}
+  }
+}
+
+function loop(t){
+  if(v.currentTime!==lastTime){
+    lastTime=v.currentTime;
+    const res=model.detectForVideo(v,performance.now());
+    hands=res.landmarks.map(h=>h.map(p=>({x:(1-p.x)*c.width,y:p.y*c.height})));
+    const now=detect();
+    if(now===cand) count++; else {cand=now;count=0}
+    if(count>(now?3:12)) mode=now;
+  }
+  g.save();g.translate(c.width,0);g.scale(-1,1);g.drawImage(v,0,0);g.restore();
+  effects(t);
+  const u=c.width/640;
+  for(const h of hands){
+    g.strokeStyle='#2bff4f';g.lineWidth=3*u;g.beginPath();
+    for(const [a,z] of BONES){g.moveTo(h[a].x,h[a].y);g.lineTo(h[z].x,h[z].y)}
+    g.stroke();g.fillStyle='#ff2b2b';
+    for(const p of h){g.beginPath();g.arc(p.x,p.y,4.5*u,0,7);g.fill()}
+  }
+  const label={hujan:'Jempol ke bawah -> HUJAN',love:'Love -> LOVE',rock:'Rock -> DISKO'}[mode]||'Tunjukkan gestur: jempol bawah / love / rock';
+  g.font=`bold ${Math.max(14,20*u)}px system-ui`;
+  g.lineWidth=4*u;g.strokeStyle='#000';g.fillStyle='#fff';
+  g.strokeText(label,12,c.height-16,c.width-24);g.fillText(label,12,c.height-16,c.width-24);
+  requestAnimationFrame(loop);
+}
+
+b.onclick=async()=>{
+  b.textContent='Memuat...';b.disabled=true;
+  try{
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
+    await v.play();
+    const {HandLandmarker,FilesetResolver}=await import(CDN+'/vision_bundle.mjs');
+    const files=await FilesetResolver.forVisionTasks(CDN+'/wasm');
+    model=await HandLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},
+      runningMode:'VIDEO',numHands:2});
+    c.width=v.videoWidth;c.height=v.videoHeight;
+    b.remove();requestAnimationFrame(loop);
+  }catch(e){
+    b.disabled=false;b.textContent='Coba lagi';
+    alert('Gagal: '+e.message+'\nBuka lewat Chrome (https), izinkan kamera, dan pastikan internet aktif.');
+  }
+};
+</script>
+</body>
+</html>
